@@ -95,3 +95,17 @@ By default the design limit is 95 °C, so the 4x step is unused unless the limit
 Backward Euler adds $c_v\Delta z/\Delta t$ to the diagonal and is stable for any step. The controller
 samples temperature each step, raises refresh at once, lowers it 2 K below the threshold, and cuts or
 restores load in small steps around the limit.
+
+## Uncertainty
+
+`uncertainty.py` draws eleven inputs from uniform ranges by Latin hypercube sampling and finds the
+sustainable bandwidth of each draw with micro-bumps and with hybrid bonds. Using the same draw for
+both removes the shared variation from their difference. The ranges are in `SPREADS`, with a reason
+for each. They are judgement, not measured distributions, and the inputs are treated as independent.
+
+The study uses 16 x 16 cells per layer instead of 32 x 32, which changes the reference case by 0.5%.
+A second seed moves the micro-bump percentiles by up to 21 GB/s, and 400 samples instead of 200 by up
+to 30 GB/s (3%).
+
+The reference case (844 GB/s) sits below the median (948 GB/s) mainly because its TSV strip covers
+12% of the die, near the narrow end of the sampled 5 to 40%. A narrow strip concentrates heat.

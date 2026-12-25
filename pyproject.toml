@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hbm-codesign-explorer"
-version = "1.0.0"
+version = "1.1.0"
 description = "Coupled thermal, power, refresh and bandwidth model of HBM stacks, with a desktop GUI"
 readme = "README.md"
 requires-python = ">=3.11"

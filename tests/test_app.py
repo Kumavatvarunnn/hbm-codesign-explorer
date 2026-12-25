@@ -6,6 +6,7 @@ from hbm_codesign import Scenario
 from hbm_codesign.cli import main
 
 pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
+from PySide6.QtGui import QAction  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from hbm_codesign.gui.app import MainWindow, write_csv  # noqa: E402
@@ -72,6 +73,29 @@ def test_infeasible_scenario_shows_message(window):
         window.tabs.setCurrentIndex(i)
 
 
+def test_uncertainty_tab_runs_and_flags_changed_inputs(window):
+    window.samples.setValue(50)
+    window.run_button.click()
+    assert len(window.study.inputs) == 50
+    tab = window.tabs.indexOf(window.c_unc.parentWidget())
+    window.load(Scenario(bond="Hybrid bond", demand=0.3))  # the study covers both bonds, any load
+    window.tabs.setCurrentIndex(tab)
+    assert "changed" not in window.study_note.text()
+    window.load(Scenario(layers=8))
+    assert "changed" in window.study_note.text()
+
+
+def test_toolbar_actions_work(window):
+    actions = {a.iconText(): a for a in window.findChildren(QAction) if a.iconText()}
+    actions["Pin"].trigger()
+    assert len(window.pinned) == 1
+    actions["Clear pins"].trigger()
+    assert not window.pinned
+    window.load(Scenario(layers=16))
+    actions["Reset"].trigger()
+    assert window.scenario().layers == 12
+
+
 def test_cli(tmp_path, capsys):
     assert main(["run", "--generation", "HBM3", "--layers", "8"]) == 0
     assert "of 819" in capsys.readouterr().out
@@ -82,3 +106,6 @@ def test_cli(tmp_path, capsys):
     path.write_text("{bad")
     assert main(["run", "--file", str(path)]) == 2
     assert main(["run", "--demand", "3"]) == 2
+    assert main(["run", "--uncertainty", "4"]) == 0
+    assert "hybrid gain" in capsys.readouterr().out
+    assert main(["run", "--uncertainty", "1"]) == 2

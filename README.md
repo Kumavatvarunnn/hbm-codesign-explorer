@@ -1,103 +1,96 @@
-# HBM Thermal & Performance Co-Design Explorer
+# HBM Co-Design Explorer
 
-How much of an HBM stack's bandwidth can you use before it gets too hot? This desktop tool couples a
-3-D heat-conduction model of the stack to its power, refresh and bandwidth, so you can change the
-stack height, die bonding, cooling or workload and see what the design sustains.
+A thermal, power and bandwidth model of High Bandwidth Memory stacks, with a desktop interface.
 
-![Overview of the application](docs/images/gui_overview.png)
+An HBM stack puts 8 to 16 DRAM dies on top of each other. The die at the bottom works as hard as the
+others but has to push its heat up through every joint above it. Past 85 °C DRAM must refresh twice
+as often, and past about 95 °C the load has to come down. So the bandwidth on the datasheet is not
+always the bandwidth you can keep. This program estimates the difference.
 
-> This is a modelling project. Nothing here was measured on hardware, and no TCAD or commercial
-> finite-element tool was used. Several inputs are assumptions, and each one is labelled as such.
+![Overview tab](docs/images/gui_overview.png)
 
-## What it shows
+*A 12-high HBM3E stack on a cold plate with one busy bank quadrant. Left: the stack, drawn to scale.
+Middle: temperature on the same height axis. Right: the hottest DRAM die, next to the base die.*
 
-For a 12-high HBM3E stack at 9.2 Gb/s with a 95 °C limit, under the default assumptions:
+This is a model. Nothing was measured on hardware, and several inputs are assumptions. The Sources
+tab says which.
 
-| Cooling (assumed resistance) | Micro-bump joints | Hybrid-bonded joints |
+## Results
+
+Sustainable bandwidth of a 12-high HBM3E stack (9.2 Gb/s, 1,178 GB/s peak, 95 °C limit):
+
+| Cooling | Micro-bump | Hybrid bond |
 |---|---|---|
-| Air heatsink (88 mm²K/W) | 361 GB/s | 450 GB/s |
-| Cold plate (35 mm²K/W) | 844 GB/s | 1,092 GB/s |
-| Advanced liquid (15 mm²K/W) | 1,119 GB/s | 1,119 GB/s |
+| Air heatsink, 88 mm²K/W | 361 GB/s | 450 GB/s |
+| Cold plate, 35 mm²K/W | 844 GB/s | 1,092 GB/s |
+| Advanced liquid, 15 mm²K/W | 1,119 GB/s | 1,119 GB/s |
 
-The interface peak is 1,178 GB/s. Three things follow from the model:
+![Bandwidth against stack height](docs/images/gui_design_space.png)
 
-- **Joints matter as stacks grow.** Heat from the lowest die crosses every joint above it. On the
-  cold plate, hybrid bonding adds 29% to sustainable bandwidth at 12-high, but only 3% at 8-high.
-- **Once a design is limited by heat, a wider interface adds nothing.** At equal energy per bit, a
-  12-high HBM4 stack sustains the same bandwidth as HBM3E on the same cold plate.
-- **Placement helps.** Sending more traffic to the dies nearest the cooler raises sustainable
-  bandwidth from 844 to 926 GB/s at the extreme setting.
+Hybrid bonding hardly matters at 8-high on a cold plate (+3%) and matters a lot at 12-high (+29%).
+With good enough liquid cooling it stops mattering again until 16-high.
 
-Energy per bit is the most influential input, so treat the absolute numbers as estimates and rely
-more on the comparisons.
+HBM4 has twice the interface width, but at the same energy per bit a 12-high HBM4 stack on the same
+cold plate sustains the same bandwidth as HBM3E. Heat is the limit, not pins.
 
-## Run it
+### How sure is that?
 
-You need Python 3.11 or later.
+Not very, for any single number. Eleven of the inputs are uncertain, so the Uncertainty tab varies
+them all together and reruns the design with both bond types:
 
-```bash
+![Uncertainty tab](docs/images/gui_uncertainty.png)
+
+For the 12-high stack on a cold plate, micro-bumps sustain between 662 and 1,119 GB/s (5th to 95th
+percentile, 200 samples). The gain from hybrid bonding has a median of 18% and runs from nothing to
+38%. In about a quarter of the samples the micro-bump stack is not limited by heat at all, so there
+is nothing to gain. The +29% above is one point in that range, not the answer.
+
+The ranges are my judgement and are listed in the tab. They do not cover the error described under
+Validation, which makes real tall stacks hotter than this.
+
+## Running it
+
+Python 3.11 or later.
+
+```
 git clone https://github.com/Kumavatvarunnn/hbm-codesign-explorer.git
 cd hbm-codesign-explorer
-python -m venv .venv
-.venv\Scripts\activate          # Windows; use: source .venv/bin/activate on Linux or macOS
 pip install -e .
-hbm-explorer                    # desktop interface
+hbm-explorer
 ```
 
-With [uv](https://docs.astral.sh/uv/), which also fetches Python if you have none, replace the last
-four lines with `uv run hbm-explorer`.
+Without the interface:
 
-The model also runs without the interface:
-
-```bash
+```
 hbm-codesign run --generation HBM4 --layers 16 --bond "Hybrid bond" --cooling "Advanced liquid"
+hbm-codesign run --layers 12 --uncertainty 200
 hbm-codesign validate
 ```
+
+From Python:
 
 ```python
 from hbm_codesign import Scenario, evaluate
 
-result = evaluate(Scenario(layers=16, bond="Hybrid bond", demand=0.7))
-print(result.t_max, result.bandwidth.delivered)
+r = evaluate(Scenario(layers=16, bond="Hybrid bond", demand=0.7))
+print(r.t_max, r.bandwidth.delivered)
 ```
 
-## The interface
+## Method
 
-| Tab | Shows |
-|---|---|
-| Overview | Hottest die and the temperature of every die |
-| Thermal maps | Any die in plan view, plus a cross-section, with a temperature readout |
-| Bandwidth | What refresh, scheduling, row activation and temperature leave of the peak |
-| Design space | Sustainable bandwidth for every height, bond and cooling combination |
-| Compare | Up to six pinned scenarios next to the current one |
-| Transient | Bursty load with a refresh and throttling controller |
-| Sensitivity | Which uncertain inputs move the peak temperature most |
-| Sources | Every input, with its origin |
+1. Bandwidth is the smallest of the offered load, what the data bus has left after refresh and
+   scheduling losses, and what the row-activation timings (tRC, tFAW) allow.
+2. Power per die follows from bandwidth. The total is anchored to a published measurement of an
+   NVIDIA H200: 248 W at 4.52 TB/s over six stacks, or 6.86 pJ/bit.
+3. Temperature comes from steady 3-D conduction on 32 x 32 cells per layer. The layers are laterally
+   uniform, so a cosine transform turns the problem into independent 1-D systems.
+4. Power rises slightly with temperature, which adds one small linear system.
+5. If the hottest DRAM cell passes 85 °C, refresh doubles and step 1 changes. If it passes the limit,
+   the load is reduced until it fits.
 
-Scenarios save to JSON, results export to CSV and figures to PNG or SVG.
+There is also a transient solver for bursty loads. Equations are in [docs/model.md](docs/model.md).
 
-![Design space](docs/images/gui_design_space.png)
-![Transient with throttling](docs/images/gui_transient.png)
-
-## How it works
-
-```mermaid
-flowchart LR
-    S[Scenario] --> G[Stack geometry<br/>and cooling]
-    S --> B[Bandwidth<br/>refresh, tFAW, tRC]
-    G --> R[Thermal response<br/>3-D finite volume]
-    B --> P[Power per die<br/>anchored to H200]
-    R --> C[Coupled solve<br/>power rises with temperature]
-    P --> C
-    C --> D{Peak DRAM<br/>temperature}
-    D -- above 85 °C --> X[Faster refresh] --> B
-    D -- above limit --> T[Reduce load] --> B
-    D -- within band --> O[Operating point]
-```
-
-The heat equation is solved on 32 x 32 cells per layer. Because each layer is laterally uniform, a
-cosine transform splits the problem into independent one-dimensional systems, and a design point
-takes roughly 10 to 110 ms. The equations and derivations are in [docs/model.md](docs/model.md).
+![Transient tab](docs/images/gui_transient.png)
 
 ## Validation
 
@@ -131,7 +124,7 @@ to run hotter than shown. [docs/validation.md](docs/validation.md) has the detai
 
 ## Tests
 
-```bash
+```
 pip install -e ".[dev]"
 pytest
 ruff check .

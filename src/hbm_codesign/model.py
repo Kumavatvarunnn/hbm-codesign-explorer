@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, fields, replace
 from functools import lru_cache
 
@@ -10,7 +11,16 @@ import numpy as np
 from scipy.fft import dctn, idctn
 
 from .bandwidth import BandwidthResult, bandwidth
-from .parameters import BONDS, COOLING, CORE_DIE_UM, GENERATIONS, STACK_HEIGHTS, WORKLOADS, val
+from .parameters import (
+    BONDS,
+    COOLING,
+    CORE_DIE_UM,
+    GENERATIONS,
+    PARAMS,
+    STACK_HEIGHTS,
+    WORKLOADS,
+    val,
+)
 from .power import PowerMap, power_map
 from .thermal import Layer, ModalSolver, Stack
 
@@ -318,56 +328,63 @@ def sweep(base: Scenario, field_name: str, values: Iterable) -> list[Result]:
     return [evaluate(replace(base, **{field_name: v})) for v in values]
 
 
+@contextmanager
+def perturbed(values: Mapping[str, float] | None = None,
+              factors: Mapping[str, float] | None = None,
+              bond_factor: float = 1.0) -> Iterator[None]:
+    """Temporarily set (``values``) or scale (``factors``) model parameters and bond resistance."""
+    params, bonds = dict(PARAMS), dict(BONDS)
+    try:
+        for key, v in (values or {}).items():
+            PARAMS[key] = replace(PARAMS[key], value=v)
+        for key, f in (factors or {}).items():
+            PARAMS[key] = replace(PARAMS[key], value=PARAMS[key].value * f)
+        for key, (thickness, r) in bonds.items():
+            BONDS[key] = (thickness, r * bond_factor)
+        _response.cache_clear()  # responses are cached by scenario, which these do not appear in
+        yield
+    finally:
+        PARAMS.update(params)
+        BONDS.update(bonds)
+        _response.cache_clear()
+
+
 def sensitivity(base: Scenario, step: float = 0.2) -> list[tuple[str, float, float]]:
     """Peak-temperature change (K) for -step and +step on each main thermal/power input.
 
     Refresh rate and load are held at the base operating point, so this shows the thermal model
     alone, not controller jumps. Returned largest effect first.
     """
-    from . import parameters as par
-
     ref = evaluate(base)
     mult, reads = ref.refresh_multiplier, WORKLOADS[base.workload]
-    labels = {
-        "r_beol": "BEOL resistance", "k_silicon": "Silicon conductivity",
-        "k_tim": "TIM conductivity", "base_share_of_data": "Base-die share of data power",
-        "tsv_share_of_core": "TSV share of core power",
-        "background_share": "Background share of power",
-        "power_temp_coeff": "Power-temperature slope",
-    }
 
     def peak(s: Scenario) -> float:
-        _response.cache_clear()
         pm = power_map(ref.bandwidth.delivered, s.layers, reads, mult, s.die_gradient,
                        s.energy_scale)
         resp = response(s)
         return _core_peak(resp, solve_coupled(resp, pm)[0])
 
-    t0 = peak(base)
-    rows = []
-    for label, make in {
-        "Energy per bit": lambda f: replace(base, energy_scale=base.energy_scale * f),
-        "Cooling resistance": lambda f: replace(base, cooling_r=base.sink_r * f),
+    def with_factor(key: str, f: float) -> float:
+        with perturbed(factors={key: f}):
+            return peak(base)
+
+    def with_bond(f: float) -> float:
+        with perturbed(bond_factor=f):
+            return peak(base)
+
+    cases = {
+        "Energy per bit": lambda f: peak(replace(base, energy_scale=base.energy_scale * f)),
+        "Cooling resistance": lambda f: peak(replace(base, cooling_r=base.sink_r * f)),
+        "Bond resistance": with_bond,
+    }
+    for key, label in {
+        "r_beol": "BEOL resistance", "k_silicon": "Silicon conductivity",
+        "k_tim": "TIM conductivity", "base_share_of_data": "Base-die share of data power",
+        "tsv_share_of_core": "TSV share of core power",
+        "background_share": "Background share of power",
+        "power_temp_coeff": "Power-temperature slope",
     }.items():
-        rows.append((label, peak(make(1 - step)) - t0, peak(make(1 + step)) - t0))
-    bond = BONDS[base.bond]
-    try:
-        out = []
-        for f in (1 - step, 1 + step):
-            BONDS[base.bond] = (bond[0], bond[1] * f)
-            out.append(peak(base) - t0)
-        rows.append(("Bond resistance", *out))
-    finally:
-        BONDS[base.bond] = bond
-    for key, label in labels.items():
-        original = par.PARAMS[key]
-        try:
-            out = []
-            for f in (1 - step, 1 + step):
-                par.PARAMS[key] = replace(original, value=original.value * f)
-                out.append(peak(base) - t0)
-            rows.append((label, *out))
-        finally:
-            par.PARAMS[key] = original
-    _response.cache_clear()
+        cases[label] = lambda f, key=key: with_factor(key, f)
+    t0 = peak(base)
+    rows = [(label, run(1 - step) - t0, run(1 + step) - t0) for label, run in cases.items()]
     return sorted(rows, key=lambda r: -max(abs(r[1]), abs(r[2])))
