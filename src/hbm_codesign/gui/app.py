@@ -650,6 +650,9 @@ def main() -> int:
     use_light_palette(app)
     window = MainWindow()
     window.show()
+    if "--screenshot" in sys.argv[:-1]:  # used to check the packaged build
+        path = sys.argv[sys.argv.index("--screenshot") + 1]
+        QTimer.singleShot(1500, lambda: app.exit(0 if window.grab().save(path) else 1))
     return app.exec()
 
 

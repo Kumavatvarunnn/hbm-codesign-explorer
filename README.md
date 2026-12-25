@@ -50,7 +50,11 @@ Validation, which makes real tall stacks hotter than this.
 
 ## Running it
 
-Python 3.11 or later.
+**Windows, without installing anything:** download `HBM-Explorer.exe` from the
+[latest release](https://github.com/Kumavatvarunnn/hbm-codesign-explorer/releases/latest) and
+double-click it. It is not code-signed, so Windows may ask you to confirm the first time.
+
+**From source,** with Python 3.11 or later:
 
 ```
 git clone https://github.com/Kumavatvarunnn/hbm-codesign-explorer.git
