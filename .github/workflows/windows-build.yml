@@ -31,4 +31,4 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create $env:GITHUB_REF_NAME dist/HBM-Explorer.exe --title "HBM Co-Design Explorer $env:GITHUB_REF_NAME" --notes "Download HBM-Explorer.exe and double-click it. Python is not needed. The file is not code-signed, so Windows may ask you to confirm the first time."
+        run: gh release create $env:GITHUB_REF_NAME dist/HBM-Explorer.exe window.png --title "HBM Co-Design Explorer $env:GITHUB_REF_NAME" --notes "Download HBM-Explorer.exe and double-click it. Python is not needed. The file is not code-signed, so Windows may ask you to confirm the first time."
