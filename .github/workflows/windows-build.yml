@@ -26,8 +26,10 @@ jobs:
           Get-Item window.png, dist/HBM-Explorer.exe | Format-Table Name, Length
       - uses: actions/upload-artifact@v4
         with:
-          name: window
-          path: window.png
+          name: HBM-Explorer-Windows
+          path: |
+            dist/HBM-Explorer.exe
+            window.png
       - if: github.event_name == 'release'
         shell: pwsh
         env:
