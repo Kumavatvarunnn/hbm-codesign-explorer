@@ -52,9 +52,19 @@ Validation, which makes real tall stacks hotter than this.
 
 **Windows, without installing anything:** download `HBM-Explorer.exe` from the
 [latest release](https://github.com/Kumavatvarunnn/hbm-codesign-explorer/releases/latest) and
-double-click it. It is not code-signed, so Windows may ask you to confirm the first time.
+double-click it. It is not code-signed, so Windows may ask you to confirm the first time. If Smart App
+Control on Windows 11 blocks it, use Python instead.
 
-**From source,** with Python 3.11 or later:
+**With Python 3.11 or later,** in a Command Prompt:
+
+```
+py -m pip install https://github.com/Kumavatvarunnn/hbm-codesign-explorer/archive/refs/heads/main.zip
+py -m hbm_codesign.gui.app
+```
+
+On Linux or macOS, write `python3` instead of `py`.
+
+**From source:**
 
 ```
 git clone https://github.com/Kumavatvarunnn/hbm-codesign-explorer.git
